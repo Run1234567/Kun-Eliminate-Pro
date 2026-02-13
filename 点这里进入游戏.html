@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>坤坤消消乐</title>
+    <style>
+        :root {
+            --bg-color: #2c3e50;
+            --tile-size: 65px; /* 图片尺寸 */
+            --gap: 5px;        /* 间距 */
+        }
+        body {
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+            color: white;
+            user-select: none;
+            /* 背景图：默认使用第一张照片模糊处理 */
+            background-image: linear-gradient(rgba(0,0,0,0.7), rgba(0,0,0,0.7)), url('images/1.jpg');
+            background-size: cover;
+            background-position: center;
+            backdrop-filter: blur(10px);
+        }
+
+        /* 游戏主容器 */
+        #game-area {
+            position: relative;
+            width: calc(8 * (var(--tile-size) + var(--gap)) + var(--gap));
+            height: calc(8 * (var(--tile-size) + var(--gap)) + var(--gap));
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 16px;
+            border: 4px solid rgba(255,255,255,0.3);
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            backdrop-filter: blur(5px);
+        }
+
+        /* 方块样式 */
+        .tile {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            border-radius: 10px;
+            cursor: pointer;
+            /* 增加 brightness 过渡，用于消除时闪光 */
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s, filter 0.1s;
+            z-index: 10;
+            background-size: cover;
+            background-position: center;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+            border: 2px solid rgba(255,255,255,0.2); 
+            box-sizing: border-box;
+        }
+
+        .tile.selected {
+            transform: scale(1.15) !important;
+            z-index: 100;
+            border: 3px solid #f1c40f;
+            box-shadow: 0 0 25px #f1c40f;
+        }
+
+        /* --- 原有粒子爆炸特效 --- */
+        .particle {
+            position: absolute;
+            width: 8px; height: 8px;
+            background: radial-gradient(circle, #fff, #f1c40f);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 150;
+            animation: pop 0.6s forwards ease-out;
+            box-shadow: 0 0 10px #f1c40f;
+        }
+        @keyframes pop {
+            0% { transform: translate(0, 0) scale(1.2); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+        }
+
+        /* --- ✨ 新增：文本(蔡坤鸡)粒子特效 --- */
+        .text-particle {
+            position: absolute;
+            font-size: 28px; /* 字体较大 */
+            font-weight: 900;
+            color: #fff;
+            /* 强烈的金色发光描边，确保显眼 */
+            text-shadow: 0 0 5px #f1c40f, 0 0 10px #f39c12, 2px 2px 2px rgba(0,0,0,0.5);
+            pointer-events: none;
+            z-index: 160; /* 层级高于普通粒子 */
+            animation: pop-text 0.8s forwards ease-out; /* 动画时间稍长 */
+            user-select: none;
+        }
+        /* 文本粒子的专用动画，带有旋转和缩放 */
+        @keyframes pop-text {
+            0% { transform: translate(-50%, -50%) scale(0.5) rotate(0deg); opacity: 0; }
+            20% { transform: translate(-50%, -50%) scale(1.3) rotate(var(--rot-start)); opacity: 1; }
+            100% { transform: translate(calc(var(--tx) - 50%), calc(var(--ty) - 50%)) scale(0.8) rotate(var(--rot-end)); opacity: 0; }
+        }
+
+
+        /* 分数与连击显示 */
+        header { text-align: center; margin-bottom: 20px; position: relative; z-index: 2;}
+        h1 { margin: 0; font-size: 24px; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        .score-box { font-size: 36px; font-weight: bold; color: #f1c40f; font-family: 'Impact', sans-serif; text-shadow: 2px 2px 0 #d35400; }
+        
+        /* 连击浮动文字 */
+        .float-text {
+            position: absolute;
+            font-size: 48px;
+            font-weight: 900;
+            background: linear-gradient(to bottom, #ffeb3b 0%,#f39c12 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(2px 2px 0 #c0392b);
+            pointer-events: none;
+            z-index: 200;
+            animation: floatUp 1.2s forwards cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            white-space: nowrap;
+        }
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 20px) scale(0.5); opacity: 0; }
+            20% { transform: translate(-50%, -50px) scale(1.3); opacity: 1; }
+            100% { transform: translate(-50%, -150px) scale(1); opacity: 0; }
+        }
+
+        /* 启动遮罩 */
+        #start-screen {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.85); z-index: 999;
+            display: flex; justify-content: center; align-items: center; flex-direction: column;
+            backdrop-filter: blur(10px);
+        }
+        #start-btn {
+            padding: 15px 50px; font-size: 28px; background: linear-gradient(#e67e22, #d35400); color: #fff;
+            border: none; border-radius: 50px; cursor: pointer; font-weight: bold;
+            box-shadow: 0 10px #a84300; transition: 0.1s;
+        }
+        #start-btn:active { transform: translateY(5px); box-shadow: 0 5px #a84300; }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1 style="font-size: 40px; margin-bottom: 30px; text-shadow: 0 0 20px #f39c12;">✨ 坤坤消消乐 ✨</h1>
+        <button id="start-btn">点击开始</button>
+    </div>
+
+    <header>
+        <h1>当前分数</h1>
+        <div class="score-box"><span id="score">0</span></div>
+    </header>
+
+    <div id="game-area"></div>
+
+    <script>
+        // --- ⚙️ 配置区 ---
+        const ROWS = 8;
+        const COLS = 8;
+        const TILE_W = 65; // 图片宽度
+        const GAP = 5;     // 间距
+        const SIZE = TILE_W + GAP; // 网格单元大小
+        
+        // 8张照片路径
+        const IMAGE_PATHS = [
+            'images/1.jpg', 'images/2.jpg', 'images/3.jpg', 'images/4.jpg',
+            'images/5.jpg', 'images/6.jpg', 'images/7.jpg', 'images/8.jpg'
+        ];
+        const TYPES = IMAGE_PATHS.length;
+
+        // 开启严格模式：如果不消除，自动还原位置
+        const STRICT_MODE = true; 
+
+        // --- 🎵 音频系统 ---
+        const audio = {
+            select: new Audio('audio/select.m4a'),
+            match: new Audio('audio/match.m4a'),
+            combo: new Audio('audio/combo.m4a')
+        };
+        // 预加载
+        for(let key in audio) { 
+            audio[key].load(); 
+            audio[key].volume = 0.5; 
+        }
+
+        function playSfx(name, volume = 0.5) {
+            const sound = audio[name].cloneNode(); 
+            sound.volume = volume;
+            sound.play().catch(() => {});
+        }
+
+        // --- 🎮 游戏逻辑 ---
+        let board = [];
+        let selectedTile = null;
+        let isLocked = false;
+        let score = 0;
+        const gameArea = document.getElementById('game-area');
+        const scoreEl = document.getElementById('score');
+
+        document.getElementById('start-btn').onclick = function() {
+            document.getElementById('start-screen').style.opacity = '0';
+            setTimeout(() => document.getElementById('start-screen').remove(), 500);
+            playSfx('select'); 
+            init();
+        };
+
+        function init() {
+            gameArea.innerHTML = '';
+            board = [];
+            for (let y = 0; y < ROWS; y++) {
+                board[y] = [];
+                for (let x = 0; x < COLS; x++) {
+                    createTile(x, y);
+                }
+            }
+            resolveMatches(); 
+        }
+
+        function createTile(x, y, typeId = null) {
+            const type = typeId !== null ? typeId : Math.floor(Math.random() * TYPES);
+            const el = document.createElement('div');
+            el.className = 'tile';
+            el.style.backgroundImage = `url('${IMAGE_PATHS[type]}')`;
+            el.style.left = (x * SIZE + GAP) + 'px';
+            el.style.top = (y * SIZE + GAP) + 'px';
+            
+            const tile = { x, y, type, el };
+            el.onclick = () => handleInput(tile);
+            gameArea.appendChild(el);
+            board[y][x] = tile;
+            return tile;
+        }
+
+        async function handleInput(tile) {
+            if (isLocked) return;
+            playSfx('select', 0.3);
+
+            if (!selectedTile) {
+                selectedTile = tile;
+                tile.el.classList.add('selected');
+            } else {
+                if (selectedTile === tile) {
+                    selectedTile.el.classList.remove('selected');
+                    selectedTile = null;
+                    return;
+                }
+
+                // 检查是否相邻
+                const dx = Math.abs(tile.x - selectedTile.x);
+                const dy = Math.abs(tile.y - selectedTile.y);
+                const isAdjacent = (dx + dy === 1);
+
+                if (!isAdjacent) {
+                    selectedTile.el.classList.remove('selected');
+                    selectedTile = tile;
+                    tile.el.classList.add('selected');
+                    return;
+                }
+
+                const target = tile;
+                selectedTile.el.classList.remove('selected');
+                
+                selectedTile.el.style.zIndex = 100; 
+                target.el.style.zIndex = 100;
+                
+                await trySwap(selectedTile, target);
+                
+                if(selectedTile) selectedTile.el.style.zIndex = 10;
+                if(target) target.el.style.zIndex = 10;
+                selectedTile = null;
+            }
+        }
+
+        async function trySwap(t1, t2) {
+            isLocked = true;
+            swapData(t1, t2);
+            updatePos(t1); updatePos(t2);
+            await wait(300);
+
+            const matches = findMatches();
+            if (matches.length > 0) {
+                await processElimination(matches, 1);
+            } else if (STRICT_MODE) {
+                playSfx('select', 0.2);
+                swapData(t1, t2);
+                updatePos(t1); updatePos(t2);
+                await wait(300);
+            }
+            isLocked = false;
+        }
+
+        function swapData(t1, t2) {
+            board[t1.y][t1.x] = t2; board[t2.y][t2.x] = t1;
+            const tempX = t1.x; const tempY = t1.y;
+            t1.x = t2.x; t1.y = t2.y;
+            t2.x = tempX; t2.y = tempY;
+        }
+
+        function updatePos(tile) {
+            tile.el.style.left = (tile.x * SIZE + GAP) + 'px';
+            tile.el.style.top = (tile.y * SIZE + GAP) + 'px';
+        }
+
+        function findMatches() {
+            const matches = new Set();
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS - 2; x++) {
+                    const t1 = board[y][x], t2 = board[y][x+1], t3 = board[y][x+2];
+                    if (t1.type === t2.type && t1.type === t3.type) {
+                        matches.add(t1); matches.add(t2); matches.add(t3);
+                    }
+                }
+            }
+            for (let x = 0; x < COLS; x++) {
+                for (let y = 0; y < ROWS - 2; y++) {
+                    const t1 = board[y][x], t2 = board[y+1][x], t3 = board[y+2][x];
+                    if (t1.type === t2.type && t1.type === t3.type) {
+                        matches.add(t1); matches.add(t2); matches.add(t3);
+                    }
+                }
+            }
+            return Array.from(matches);
+        }
+
+        async function processElimination(matches, comboCount) {
+            if (matches.length === 0) return;
+
+            const points = matches.length * 10 * comboCount;
+            score += points;
+            scoreEl.innerText = score;
+
+            if (comboCount > 1 || matches.length > 4) {
+                playSfx('combo', 0.8);
+                showFloatText(`Combo x${comboCount}!`);
+            } else {
+                playSfx('match', 0.6);
+            }
+
+            matches.forEach(t => {
+                // 调用修改后的爆炸函数
+                createExplosion(t.el.offsetLeft, t.el.offsetTop);
+                t.el.style.filter = 'brightness(2.5) contrast(1.2)';
+                t.el.style.transform = 'scale(0.1) rotate(20deg)';
+                t.el.style.opacity = '0';
+            });
+            
+            await wait(400);
+
+            matches.forEach(t => { t.el.remove(); board[t.y][t.x] = null; });
+            applyGravity();
+            refillBoard();
+            await wait(350);
+
+            const newMatches = findMatches();
+            if (newMatches.length > 0) {
+                await processElimination(newMatches, comboCount + 1);
+            }
+        }
+
+        // --- ✨ 修改后的爆炸函数 (包含蔡坤鸡) ---
+        function createExplosion(x, y) {
+            const centerX = x + TILE_W / 2;
+            const centerY = y + TILE_W / 2;
+
+            // 1. 原有的小圆点粒子 (保持不变，提供基础打击感)
+            for (let i = 0; i < 12; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'particle';
+                particle.style.background = Math.random() > 0.3 ? 'radial-gradient(circle, #fff, #f1c40f)' : '#fff';
+                particle.style.left = centerX + 'px';
+                particle.style.top = centerY + 'px';
+                
+                const angle = Math.random() * Math.PI * 2;
+                const velocity = 50 + Math.random() * 80;
+                particle.style.setProperty('--tx', `${Math.cos(angle) * velocity}px`);
+                particle.style.setProperty('--ty', `${Math.sin(angle) * velocity}px`);
+                particle.style.transform = `scale(${0.5 + Math.random() * 1})`;
+
+                gameArea.appendChild(particle);
+                setTimeout(() => particle.remove(), 600);
+            }
+
+            // 2. 新增：显眼的文本/Emoji粒子
+            const specialChars = ['蔡', '坤', '鸡', '🐓'];
+            // 每次爆炸随机产生 3-5 个特殊字符
+            const textCount = 3 + Math.floor(Math.random() * 3);
+
+            for (let i = 0; i < textCount; i++) {
+                const char = specialChars[Math.floor(Math.random() * specialChars.length)];
+                const textParticle = document.createElement('div');
+                textParticle.className = 'text-particle';
+                textParticle.innerText = char;
+                // 设置在中心点
+                textParticle.style.left = centerX + 'px'; 
+                textParticle.style.top = centerY + 'px';
+
+                const angle = Math.random() * Math.PI * 2;
+                // 文本粒子速度稍慢，飞得近一点，更集中显眼
+                const velocity = 40 + Math.random() * 60; 
+                const tx = Math.cos(angle) * velocity;
+                const ty = Math.sin(angle) * velocity;
+                // 随机旋转角度，增加动感
+                const rotStart = -30 + Math.random() * 60 + 'deg';
+                const rotEnd = -60 + Math.random() * 120 + 'deg';
+
+                textParticle.style.setProperty('--tx', `${tx}px`);
+                textParticle.style.setProperty('--ty', `${ty}px`);
+                textParticle.style.setProperty('--rot-start', rotStart);
+                textParticle.style.setProperty('--rot-end', rotEnd);
+
+                gameArea.appendChild(textParticle);
+                // 动画时间稍长
+                setTimeout(() => textParticle.remove(), 800);
+            }
+        }
+
+        function applyGravity() {
+            for (let x = 0; x < COLS; x++) {
+                let writeY = ROWS - 1;
+                for (let y = ROWS - 1; y >= 0; y--) {
+                    if (board[y][x] !== null) {
+                        if (writeY !== y) {
+                            let tile = board[y][x];
+                            board[writeY][x] = tile;
+                            board[y][x] = null;
+                            tile.y = writeY;
+                            updatePos(tile);
+                        }
+                        writeY--;
+                    }
+                }
+            }
+        }
+
+        function refillBoard() {
+            for (let x = 0; x < COLS; x++) {
+                for (let y = 0; y < ROWS; y++) {
+                    if (board[y][x] === null) {
+                        createTile(x, y);
+                        const tile = board[y][x];
+                        tile.el.style.top = (-TILE_W) + 'px';
+                        setTimeout(() => updatePos(tile), 20);
+                    }
+                }
+            }
+        }
+
+        function resolveMatches() {
+            const matches = findMatches();
+            if (matches.length > 0) {
+                matches.forEach(t => {
+                    t.el.remove();
+                    board[t.y][t.x] = createTile(t.x, t.y);
+                });
+                resolveMatches();
+            }
+        }
+
+        function showFloatText(text) {
+            const el = document.createElement('div');
+            el.className = 'float-text';
+            el.innerText = text;
+            el.style.left = '50%';
+            el.style.top = '40%';
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 1200);
+        }
+
+        function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+    </script>
+</body>
+</html>
